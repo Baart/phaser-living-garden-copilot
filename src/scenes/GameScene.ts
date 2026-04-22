@@ -30,6 +30,8 @@ type PlantPatch = {
   flowerColor: number;
   stemColor: number;
   leafColor: number;
+  fullyGrown: boolean;
+  dryingAmount: number;
 };
 
 type TreePatch = {
@@ -620,6 +622,8 @@ export class GameScene extends Phaser.Scene {
       flowerColor,
       stemColor,
       leafColor,
+      fullyGrown: false,
+      dryingAmount: 0,
     };
 
     this.setPlantGrowth(plant, plant.growth);
@@ -1098,7 +1102,18 @@ export class GameScene extends Phaser.Scene {
     this.plants.forEach((plant) => {
       const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, plant.x, plant.y - 24);
       if (distance < radius) {
-        plant.growth = Math.min(plant.genes.maxGrowth, plant.growth + 0.07 * plant.genes.growthRate);
+        // If plant is already fully grown, start drying it out instead
+        if (plant.growth >= plant.genes.maxGrowth) {
+          plant.fullyGrown = true;
+          plant.dryingAmount = Math.min(1, plant.dryingAmount + 0.045);
+          plant.growth = Math.max(0.08, plant.genes.maxGrowth * (1 - plant.dryingAmount * 0.8));
+          if (plant.dryingAmount > 0.3) {
+            this.spawnGrowthSparkle(plant.x, plant.y - 24, 0xc4a575);
+          }
+        } else {
+          // Normal growth
+          plant.growth = Math.min(plant.genes.maxGrowth, plant.growth + 0.07 * plant.genes.growthRate);
+        }
         this.setPlantGrowth(plant, plant.growth);
         boosted += 1;
       }
@@ -1122,8 +1137,19 @@ export class GameScene extends Phaser.Scene {
 
     this.plants.forEach((plant) => {
       const distance = Phaser.Math.Distance.Between(this.player.x, this.player.y, plant.x, plant.y - 24);
-      if (distance < radius && plant.growth < plant.genes.maxGrowth) {
-        plant.growth = Math.min(plant.genes.maxGrowth, plant.growth + 0.055);
+      if (distance < radius) {
+        // If plant is already fully grown, start drying it out instead
+        if (plant.growth >= plant.genes.maxGrowth) {
+          plant.fullyGrown = true;
+          plant.dryingAmount = Math.min(1, plant.dryingAmount + 0.038);
+          plant.growth = Math.max(0.08, plant.genes.maxGrowth * (1 - plant.dryingAmount * 0.8));
+          if (plant.dryingAmount > 0.3) {
+            this.spawnGrowthSparkle(plant.x, plant.y - 24, 0xb8956a);
+          }
+        } else {
+          // Normal growth
+          plant.growth = Math.min(plant.genes.maxGrowth, plant.growth + 0.055);
+        }
         this.setPlantGrowth(plant, plant.growth);
       }
     });
