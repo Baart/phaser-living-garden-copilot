@@ -217,7 +217,7 @@ export class GameScene extends Phaser.Scene {
 
   private seasonTransitionTimer = 0;
 
-  private readonly seasonTransitionDuration = 1800;
+  private readonly seasonTransitionDuration = 1000;
 
   private rareEventTimer = 12000;
 
@@ -2035,7 +2035,7 @@ export class GameScene extends Phaser.Scene {
     );
 
     this.seasonTimer += delta;
-    if (this.seasonTimer > 32000) {
+    if (this.seasonTimer > 15000) {
       this.seasonTimer = 0;
       this.previousSeasonIndex = this.seasonIndex;
       this.seasonIndex = (this.seasonIndex + 1) % this.seasonNames.length;
