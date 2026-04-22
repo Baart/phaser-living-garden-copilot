@@ -26,11 +26,10 @@ type PlantPatch = {
   grazeCount: number;
   regrowthTimer: number;
   genes: PlantGenes;
-  stem: Phaser.GameObjects.Rectangle;
-  leafLeft: Phaser.GameObjects.Ellipse;
-  leafRight: Phaser.GameObjects.Ellipse;
-  flower: Phaser.GameObjects.Shape;
-  flowerKind: 'round' | 'oval' | 'spike';
+  graphics: Phaser.GameObjects.Graphics;
+  flowerColor: number;
+  stemColor: number;
+  leafColor: number;
 };
 
 type TreePatch = {
@@ -145,6 +144,10 @@ export class GameScene extends Phaser.Scene {
 
   private playerWingRight?: Phaser.GameObjects.Ellipse;
 
+  private playerHalo?: Phaser.GameObjects.Graphics;
+
+  private haloPhase = 0;
+
   private playerSpeed = 220;
 
   private groundY = 0;
@@ -253,6 +256,14 @@ export class GameScene extends Phaser.Scene {
 
   private seedDropCooldownMs = 0;
 
+  private userIdleMs = 0;
+
+  private isBotControllingBee = false;
+
+  private botActionTimerMs = 0;
+
+  private botTarget = new Phaser.Math.Vector2(0, 0);
+
   constructor() {
     super('GameScene');
   }
@@ -270,6 +281,7 @@ export class GameScene extends Phaser.Scene {
     this.createInsects();
     this.createAnimals();
     this.createPlayer(width * 0.35, this.groundY - 110);
+    this.botTarget.set(this.player.x, this.player.y);
     this.setupInput();
     this.initializeGoals();
     this.createPauseOverlay();
@@ -561,12 +573,26 @@ export class GameScene extends Phaser.Scene {
         45,
       ).color;
 
+    // Expanded flower color palette with various vibrant colors
+    const flowerColors = [
+      0xff69b4, // Hot pink
+      0xff1493, // Deep pink
+      0xffa500, // Orange
+      0xffd700, // Gold
+      0xff6347, // Tomato red
+      0xff4500, // Orange red
+      0xdc143c, // Crimson
+      0xc71585, // Medium violet red
+      0xff00ff, // Magenta
+      0xff69b4, // Hot pink again for higher likelihood
+      0xffa500, // Orange again
+    ];
+    const flowerColor = genes?.bloomColor ?? flowerColors[Phaser.Math.Between(0, flowerColors.length - 1)];
+
     const plantGenes: PlantGenes = {
       stemColor,
       leafColor,
-      bloomColor:
-        genes?.bloomColor ??
-        Phaser.Display.Color.HSVToRGB(Phaser.Math.FloatBetween(0.82, 0.98), 0.44, 0.96).color,
+      bloomColor: flowerColor,
       growthRate: genes?.growthRate ?? Phaser.Math.FloatBetween(0.85, 1.35),
       maxGrowth: genes?.maxGrowth ?? Phaser.Math.FloatBetween(0.9, 1.25),
       traits: genes?.traits ?? {
@@ -578,35 +604,7 @@ export class GameScene extends Phaser.Scene {
       },
     };
 
-    const stem = this.add
-      .rectangle(x, y - 18, 8 + plantGenes.traits.leafSpread * 3, 58, plantGenes.stemColor)
-      .setOrigin(0.5, 1)
-      .setDepth(plantDepth);
-    const leafLeft = this.add
-      .ellipse(x - 12 * plantGenes.traits.leafSpread, y - 36, 24, 13, plantGenes.leafColor)
-      .setOrigin(0.7, 0.5)
-      .setAngle(Phaser.Math.Between(-18, 6))
-      .setDepth(plantDepth);
-    const leafRight = this.add
-      .ellipse(x + 12 * plantGenes.traits.leafSpread, y - 44, 24, 13, plantGenes.leafColor)
-      .setOrigin(0.3, 0.5)
-      .setAngle(Phaser.Math.Between(-6, 18))
-      .setDepth(plantDepth);
-
-    const flowerChoice = Phaser.Math.Between(0, 2);
-    let flower: Phaser.GameObjects.Shape;
-    let flowerKind: 'round' | 'oval' | 'spike';
-    if (flowerChoice === 0) {
-      flower = this.add.circle(x, y - 68, 11, plantGenes.bloomColor);
-      flowerKind = 'round';
-    } else if (flowerChoice === 1) {
-      flower = this.add.ellipse(x, y - 68, 24, 16, plantGenes.bloomColor);
-      flowerKind = 'oval';
-    } else {
-      flower = this.add.triangle(x, y - 68, 0, 12, 10, -10, -10, -10, plantGenes.bloomColor);
-      flowerKind = 'spike';
-    }
-    flower.setVisible(false).setDepth(plantDepth);
+    const graphics = this.add.graphics().setDepth(plantDepth);
 
     const plant: PlantPatch = {
       x,
@@ -617,17 +615,16 @@ export class GameScene extends Phaser.Scene {
       grazeCount: 0,
       regrowthTimer: 0,
       genes: plantGenes,
-      stem,
-      leafLeft,
-      leafRight,
-      flower,
-      flowerKind,
+      graphics,
+      flowerColor,
+      stemColor,
+      leafColor,
     };
 
     this.setPlantGrowth(plant, plant.growth);
     this.plants.push(plant);
 
-    const variantKey = `${Math.round(plantGenes.leafColor)}_${Math.round(plantGenes.bloomColor)}`;
+    const variantKey = `${Math.round(plantGenes.leafColor)}_${Math.round(flowerColor)}`;
     this.uniquePlantVariants.add(variantKey);
   }
 
@@ -841,8 +838,14 @@ export class GameScene extends Phaser.Scene {
     const eye = this.add.circle(14, -2, 2.2, 0xffffff).setDepth(28);
     const stinger = this.add.triangle(-16, 1, 0, 0, -8, 3, -8, -3, 0x1e2432).setDepth(24);
 
+    // Create AI halo graphics (invisible by default, shown when bot mode active)
+    const halo = this.add.graphics();
+    halo.setDepth(23);
+    halo.visible = false;
+
     this.playerWingLeft = wingLeft;
     this.playerWingRight = wingRight;
+    this.playerHalo = halo;
     this.playerSpeed = 260;
     this.player = this.add
       .container(x, y, [wingLeft, wingRight, stinger, body, stripeA, stripeB, head, eye])
@@ -883,9 +886,28 @@ export class GameScene extends Phaser.Scene {
     const upDown = this.cursors.up.isDown || this.wasd.up.isDown;
     const downDown = this.cursors.down.isDown || this.wasd.down.isDown;
 
-    const axisX = Number(rightDown) - Number(leftDown);
-    const axisY = Number(downDown) - Number(upDown);
-    const distance = Math.hypot(axisX, axisY) || 1;
+    const hasManualInput = leftDown || rightDown || upDown || downDown;
+    if (hasManualInput) {
+      this.userIdleMs = 0;
+      this.isBotControllingBee = false;
+    } else {
+      this.userIdleMs += delta;
+      if (this.userIdleMs >= 5000) {
+        this.isBotControllingBee = true;
+      }
+    }
+
+    let axisX = Number(rightDown) - Number(leftDown);
+    let axisY = Number(downDown) - Number(upDown);
+
+    if (this.isBotControllingBee) {
+      const botMove = this.getBotMovementAxis(delta);
+      axisX = botMove.x;
+      axisY = botMove.y;
+    }
+
+    const magnitude = Math.hypot(axisX, axisY);
+    const distance = magnitude || 1;
     const step = (this.playerSpeed * delta) / 1000;
 
     this.player.x += (axisX / distance) * step;
@@ -916,6 +938,70 @@ export class GameScene extends Phaser.Scene {
         onComplete: () => glowCircle.destroy(),
       });
     }
+
+    // Update AI halo visibility and animation
+    this.updatePlayerHalo();
+  }
+
+  private updatePlayerHalo(): void {
+    if (!this.playerHalo) return;
+
+    // Position halo at player location
+    this.playerHalo.setPosition(this.player.x, this.player.y);
+
+    this.haloPhase += 0.06;
+
+    if (this.isBotControllingBee) {
+      this.playerHalo.visible = true;
+      const pulseScale = 1 + Math.sin(this.haloPhase) * 0.15;
+      const pulseAlpha = 0.25 + Math.sin(this.haloPhase) * 0.1;
+
+      this.playerHalo.clear();
+      this.playerHalo.lineStyle(2, 0x00ffff, pulseAlpha);
+      this.playerHalo.strokeCircle(0, 0, 42 * pulseScale);
+    } else {
+      this.playerHalo.visible = false;
+    }
+  }
+
+  private getBotMovementAxis(delta: number): Phaser.Math.Vector2 {
+    this.botActionTimerMs -= delta;
+
+    const nearestPlant = this.findNearestPlant(this.player.x, this.player.y);
+    if (!nearestPlant) {
+      const wave = this.time.now * 0.0012;
+      return new Phaser.Math.Vector2(Math.cos(wave), Math.sin(wave * 1.3) * 0.7);
+    }
+
+    if (nearestPlant.distance > 50) {
+      this.botTarget.set(nearestPlant.plant.x, nearestPlant.plant.y - 26);
+    } else {
+      const orbit = this.time.now * 0.0024;
+      this.botTarget.set(
+        nearestPlant.plant.x + Math.cos(orbit) * 26,
+        nearestPlant.plant.y - 34 + Math.sin(orbit * 1.2) * 16,
+      );
+    }
+
+    if (this.botActionTimerMs <= 0) {
+      this.botActionTimerMs = Phaser.Math.Between(700, 1300);
+      if (this.pollenCharge >= 0.22 && this.pollinateCooldownMs <= 0) {
+        this.performPollinateBurst();
+      } else if (this.waterCharge >= 0.24 && this.waterMistCooldownMs <= 0) {
+        this.performWaterMist();
+      } else if (this.pollenCharge >= 0.08 && this.waterCharge >= 0.05 && this.seedDropCooldownMs <= 0) {
+        this.performSeedDrop();
+      }
+    }
+
+    const dx = this.botTarget.x - this.player.x;
+    const dy = this.botTarget.y - this.player.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance < 4) {
+      return new Phaser.Math.Vector2();
+    }
+
+    return new Phaser.Math.Vector2(dx / distance, dy / distance);
   }
 
   private updateBeeActions(delta: number): void {
@@ -923,16 +1009,32 @@ export class GameScene extends Phaser.Scene {
     this.waterMistCooldownMs = Math.max(0, this.waterMistCooldownMs - delta);
     this.seedDropCooldownMs = Math.max(0, this.seedDropCooldownMs - delta);
 
-    if (this.spaceKey && Phaser.Input.Keyboard.JustDown(this.spaceKey) && this.pollinateCooldownMs <= 0) {
-      this.performPollinateBurst();
+    if (this.isBotControllingBee) {
+      return;
     }
 
-    if (this.fKey && Phaser.Input.Keyboard.JustDown(this.fKey) && this.waterMistCooldownMs <= 0) {
-      this.performWaterMist();
+    if (this.spaceKey && Phaser.Input.Keyboard.JustDown(this.spaceKey)) {
+      this.userIdleMs = 0;
+      this.isBotControllingBee = false;
+      if (this.pollinateCooldownMs <= 0) {
+        this.performPollinateBurst();
+      }
     }
 
-    if (this.eKey && Phaser.Input.Keyboard.JustDown(this.eKey) && this.seedDropCooldownMs <= 0) {
-      this.performSeedDrop();
+    if (this.fKey && Phaser.Input.Keyboard.JustDown(this.fKey)) {
+      this.userIdleMs = 0;
+      this.isBotControllingBee = false;
+      if (this.waterMistCooldownMs <= 0) {
+        this.performWaterMist();
+      }
+    }
+
+    if (this.eKey && Phaser.Input.Keyboard.JustDown(this.eKey)) {
+      this.userIdleMs = 0;
+      this.isBotControllingBee = false;
+      if (this.seedDropCooldownMs <= 0) {
+        this.performSeedDrop();
+      }
     }
   }
 
@@ -1422,7 +1524,9 @@ export class GameScene extends Phaser.Scene {
             this.spawnGrowthSparkle(plant.x, plant.y - 74, plant.genes.bloomColor);
           }
 
-          if (plant.flower.visible) {
+          const normalized = Phaser.Math.Clamp(plant.growth, 0.15, 1.3);
+          const isBloom = normalized > 0.74 * plant.genes.traits.bloomRate;
+          if (isBloom) {
             this.pollenCharge = Math.min(1.2, this.pollenCharge + delta * 0.00006);
           }
         }
@@ -1460,40 +1564,168 @@ export class GameScene extends Phaser.Scene {
   }
 
   private setPlantGrowth(plant: PlantPatch, growth: number): void {
+    plant.graphics.clear();
+    this.drawFractalPlant(
+      plant.graphics,
+      plant.x,
+      plant.y,
+      growth,
+      plant.genes,
+      plant.leafColor,
+      plant.stemColor,
+      plant.flowerColor,
+    );
+  }
+
+  private drawFractalPlant(
+    graphics: Phaser.GameObjects.Graphics,
+    baseX: number,
+    baseY: number,
+    growth: number,
+    genes: PlantGenes,
+    leafColor: number,
+    stemColor: number,
+    flowerColor: number,
+  ): void {
     const normalized = Phaser.Math.Clamp(growth, 0.15, 1.3);
-    const sizeMultiplier = plant.genes.traits.size;
-    const stemHeight = plant.genes.traits.stemHeight;
-    const leafSpread = plant.genes.traits.leafSpread;
-    const flowerScale = plant.genes.traits.flowerScale;
+    const sizeMultiplier = genes.traits.size;
+    const stemHeight = genes.traits.stemHeight;
+    const leafSpread = genes.traits.leafSpread;
+    const flowerScale = genes.traits.flowerScale;
+    const bloomRate = genes.traits.bloomRate;
 
-    plant.stem.setScale(1, normalized * sizeMultiplier * stemHeight);
-    plant.stem.setY(plant.y - 6 + (1 - normalized) * 34);
-    plant.stem.setFillStyle(plant.genes.stemColor);
+    const mainStemHeight = 58 * normalized * sizeMultiplier * stemHeight;
+    const stemWidth = 6 + normalized * sizeMultiplier * 2;
 
-    plant.leafLeft.setX(plant.x - 12 * leafSpread);
-    plant.leafLeft.setScale(normalized * 0.9 * sizeMultiplier * leafSpread, normalized * 0.95);
-    plant.leafLeft.setY(plant.y - 38 - normalized * 8 * stemHeight);
-    plant.leafLeft.setFillStyle(plant.genes.leafColor);
+    // Draw main stem from bottom to top
+    const stemTopX = baseX;
+    const stemTopY = baseY - mainStemHeight;
 
-    plant.leafRight.setX(plant.x + 12 * leafSpread);
-    plant.leafRight.setScale(normalized * 0.85 * sizeMultiplier * leafSpread, normalized * 0.92);
-    plant.leafRight.setY(plant.y - 48 - normalized * 10 * stemHeight);
-    plant.leafRight.setFillStyle(plant.genes.leafColor);
+    graphics.lineStyle(stemWidth, stemColor, 1);
+    graphics.beginPath();
+    graphics.moveTo(baseX, baseY);
+    graphics.lineTo(stemTopX, stemTopY);
+    graphics.strokePath();
 
-    plant.flower.setVisible(normalized > 0.74 * plant.genes.traits.bloomRate);
-    const bloomScale =
-      Phaser.Math.Clamp((normalized - 0.62) * 2.3, 0.2, 1.22) *
-      plant.genes.traits.bloomRate *
-      flowerScale;
-    if (plant.flowerKind === 'spike') {
-      plant.flower.setScale(bloomScale * 0.9, bloomScale * 1.2);
-    } else if (plant.flowerKind === 'oval') {
-      plant.flower.setScale(bloomScale * 1.2, bloomScale * 0.85);
-    } else {
-      plant.flower.setScale(bloomScale, bloomScale);
+    // Draw left leaf branch
+    const leftLeafStartX = baseX - 8 * leafSpread;
+    const leftLeafStartY = baseY - mainStemHeight * 0.62;
+    const leftLeafLength = 18 * normalized * leafSpread;
+    const leftLeafEndX = leftLeafStartX - leftLeafLength;
+    const leftLeafEndY = leftLeafStartY + 6;
+
+    graphics.lineStyle(Math.max(1, stemWidth * 0.5), stemColor, 0.7);
+    graphics.beginPath();
+    graphics.moveTo(baseX, baseY - mainStemHeight * 0.58);
+    graphics.lineTo(leftLeafStartX, leftLeafStartY);
+    graphics.strokePath();
+
+    // Draw left leaf as rounded oval using arc
+    graphics.fillStyle(leafColor, 0.85);
+    graphics.beginPath();
+    graphics.arc(leftLeafEndX, leftLeafEndY, leftLeafLength * 0.5, 0, Math.PI * 2);
+    graphics.closePath();
+    graphics.fillPath();
+
+    // Draw right leaf branch
+    const rightLeafStartX = baseX + 8 * leafSpread;
+    const rightLeafStartY = baseY - mainStemHeight * 0.72;
+    const rightLeafLength = 18 * normalized * leafSpread * 0.95;
+    const rightLeafEndX = rightLeafStartX + rightLeafLength;
+    const rightLeafEndY = rightLeafStartY + 8;
+
+    graphics.lineStyle(Math.max(1, stemWidth * 0.5), stemColor, 0.7);
+    graphics.beginPath();
+    graphics.moveTo(baseX, baseY - mainStemHeight * 0.68);
+    graphics.lineTo(rightLeafStartX, rightLeafStartY);
+    graphics.strokePath();
+
+    // Draw right leaf as rounded oval using arc
+    graphics.fillStyle(leafColor, 0.82);
+    graphics.beginPath();
+    graphics.arc(rightLeafEndX, rightLeafEndY, rightLeafLength * 0.48, 0, Math.PI * 2);
+    graphics.closePath();
+    graphics.fillPath();
+
+    // Draw flowers if bloomed
+    const bloomThreshold = 0.74 * bloomRate;
+    if (normalized > bloomThreshold) {
+      const bloomScale =
+        Phaser.Math.Clamp((normalized - 0.62) * 2.3, 0.2, 1.22) * bloomRate * flowerScale;
+      const flowerCenterY = baseY - mainStemHeight - 10 * normalized * stemHeight;
+
+      // Center main flower
+      this.drawFractalFlower(
+        graphics,
+        stemTopX,
+        flowerCenterY,
+        flowerColor,
+        bloomScale,
+        0,
+      );
+
+      // Secondary flowers around main flower
+      if (bloomScale > 0.5) {
+        const flowerRadius = bloomScale * 22;
+        for (let i = 0; i < 3; i++) {
+          const angle = (i * (Math.PI * 2)) / 3 + this.time.now * 0.0005;
+          const offsetX = Math.cos(angle) * flowerRadius;
+          const offsetY = Math.sin(angle) * flowerRadius * 0.6;
+          const secondaryScale = bloomScale * 0.6;
+          const secondaryColor = this.shiftHue(flowerColor, (i + 1) * 30);
+          this.drawFractalFlower(
+            graphics,
+            stemTopX + offsetX,
+            flowerCenterY + offsetY,
+            secondaryColor,
+            secondaryScale,
+            i * 1.047,
+          );
+        }
+      }
     }
-    plant.flower.setY(plant.y - 72 - normalized * 10 * stemHeight);
-    plant.flower.setFillStyle(plant.genes.bloomColor);
+  }
+
+  private drawFractalFlower(
+    graphics: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    color: number,
+    scale: number,
+    rotation: number,
+  ): void {
+    const petalCount = 5;
+    const petalRadius = 8 * scale;
+    const centerRadius = 4 * scale;
+
+    // Draw petals as circles arranged in a circle
+    graphics.fillStyle(color, 0.9);
+    for (let i = 0; i < petalCount; i++) {
+      const angle = ((i * Math.PI * 2) / petalCount + rotation) + this.time.now * 0.0003;
+      const petalX = x + Math.cos(angle) * petalRadius;
+      const petalY = y + Math.sin(angle) * petalRadius;
+
+      graphics.beginPath();
+      graphics.arc(petalX, petalY, petalRadius * 0.6, 0, Math.PI * 2);
+      graphics.closePath();
+      graphics.fillPath();
+    }
+
+    // Draw flower center
+    graphics.fillStyle(this.shiftHue(color, 60), 0.95);
+    graphics.beginPath();
+    graphics.arc(x, y, centerRadius, 0, Math.PI * 2);
+    graphics.closePath();
+    graphics.fillPath();
+  }
+
+  private shiftHue(color: number, degrees: number): number {
+    const rgb = Phaser.Display.Color.IntegerToRGB(color);
+    const hsv = Phaser.Display.Color.RGBToHSV(rgb.r, rgb.g, rgb.b);
+    const hueShift = (degrees % 360) / 360;
+    const newHue = (hsv.h + hueShift) % 1;
+    const newRgb = Phaser.Display.Color.HSVToRGB(newHue, hsv.s, hsv.v);
+    return newRgb.color;
   }
 
   private setTreeGrowth(tree: TreePatch, growth: number): void {
@@ -1662,10 +1894,7 @@ export class GameScene extends Phaser.Scene {
         if (plant.growth > 0.4) {
           this.dropSeeds(plant.x, plant.y, Phaser.Math.Between(2, 4));
         }
-        plant.stem.destroy();
-        plant.leafLeft.destroy();
-        plant.leafRight.destroy();
-        plant.flower.destroy();
+        plant.graphics.destroy();
         this.spawnGrowthSparkle(plant.x, plant.y - 24, 0xd4af85);
         this.plants.splice(i, 1);
       }
@@ -2044,7 +2273,7 @@ export class GameScene extends Phaser.Scene {
     const water = Math.round(this.waterCharge * 100);
 
     this.ecologyText.setText(
-      `Season: ${this.seasonNames[this.seasonIndex]}  |  Time: ${timeLabel}  |  Weather: ${weather}  |  Soil: ${moisture}%  |  Pollen: ${pollen}%  |  Water: ${water}%`,
+      `Season: ${this.seasonNames[this.seasonIndex]}  |  Time: ${timeLabel}  |  Weather: ${weather}  |  Soil: ${moisture}%  |  Pollen: ${pollen}%  |  Water: ${water}%  |  Bee: ${this.isBotControllingBee ? 'BOT' : 'MANUAL'}`,
     );
 
     const plantCount = this.plants.length;
