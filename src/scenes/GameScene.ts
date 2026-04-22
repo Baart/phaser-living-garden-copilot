@@ -46,6 +46,7 @@ type TreePatch = {
   branchColor: number;
   leafColor: number;
   leafAlpha: number;
+  species: 'oak' | 'birch' | 'pine' | 'ash' | 'maple';
 };
 
 type Pollinator = {
@@ -633,23 +634,69 @@ export class GameScene extends Phaser.Scene {
     const baseY = this.groundY;
     const positions = [width * 0.15, width * 0.48, width * 0.85];
 
-    positions.forEach((x) => {
+    // Tree species with their characteristics
+    const treeSpecies = [
+      {
+        name: 'oak' as const,
+        branchColor: 0x6b4423, // Dark brown
+        leafColor: 0x4a8f3d, // Deep green
+        branchDepthRange: [5, 7],
+        branchSpreadRange: [0.38, 0.58],
+        sizeMultiplier: 1.15,
+      },
+      {
+        name: 'birch' as const,
+        branchColor: 0xd4c5b0, // Light tan/silver
+        leafColor: 0x7ec850, // Bright yellow-green
+        branchDepthRange: [4, 5],
+        branchSpreadRange: [0.28, 0.42],
+        sizeMultiplier: 0.9,
+      },
+      {
+        name: 'pine' as const,
+        branchColor: 0x5c3d2e, // Dark brown
+        leafColor: 0x2d5a3d, // Dark forest green
+        branchDepthRange: [6, 8],
+        branchSpreadRange: [0.45, 0.65],
+        sizeMultiplier: 1.25,
+      },
+      {
+        name: 'ash' as const,
+        branchColor: 0x4a4a4a, // Dark gray
+        leafColor: 0x5fa835, // Olive green
+        branchDepthRange: [5, 6],
+        branchSpreadRange: [0.35, 0.55],
+        sizeMultiplier: 1.08,
+      },
+      {
+        name: 'maple' as const,
+        branchColor: 0x8b5a3c, // Reddish brown
+        leafColor: 0x6ba938, // Medium green
+        branchDepthRange: [5, 6],
+        branchSpreadRange: [0.42, 0.62],
+        sizeMultiplier: 1.12,
+      },
+    ];
+
+    positions.forEach((x, index) => {
       const graphics = this.add.graphics().setDepth(13);
+      const species = treeSpecies[index % treeSpecies.length];
 
       const tree: TreePatch = {
         x,
         y: baseY,
         growth: Phaser.Math.FloatBetween(0.35, 0.55),
         age: 0,
-        maxGrowth: 1.2,
+        maxGrowth: 1.2 * species.sizeMultiplier,
         maxAge: Phaser.Math.Between(60000, 90000),
         seasonLeafScale: 1,
         graphics,
-        branchSpread: Phaser.Math.FloatBetween(0.42, 0.68),
-        branchDepth: Phaser.Math.Between(4, 6),
-        branchColor: 0x8f5b33,
-        leafColor: 0x5cb967,
+        branchSpread: Phaser.Math.FloatBetween(species.branchSpreadRange[0], species.branchSpreadRange[1]),
+        branchDepth: Phaser.Math.Between(species.branchDepthRange[0], species.branchDepthRange[1]),
+        branchColor: species.branchColor,
+        leafColor: species.leafColor,
         leafAlpha: 1,
+        species: species.name,
       };
 
       this.applyTreeSeasonStyle(tree, this.seasonIndex, this.seasonIndex, 1);
@@ -2375,20 +2422,66 @@ export class GameScene extends Phaser.Scene {
       const baseY = this.groundY;
       const graphics = this.add.graphics().setDepth(13);
 
+      // Tree species with their characteristics
+      const treeSpecies = [
+        {
+          name: 'oak' as const,
+          branchColor: 0x6b4423,
+          leafColor: 0x4a8f3d,
+          branchDepthRange: [5, 7],
+          branchSpreadRange: [0.38, 0.58],
+          sizeMultiplier: 1.15,
+        },
+        {
+          name: 'birch' as const,
+          branchColor: 0xd4c5b0,
+          leafColor: 0x7ec850,
+          branchDepthRange: [4, 5],
+          branchSpreadRange: [0.28, 0.42],
+          sizeMultiplier: 0.9,
+        },
+        {
+          name: 'pine' as const,
+          branchColor: 0x5c3d2e,
+          leafColor: 0x2d5a3d,
+          branchDepthRange: [6, 8],
+          branchSpreadRange: [0.45, 0.65],
+          sizeMultiplier: 1.25,
+        },
+        {
+          name: 'ash' as const,
+          branchColor: 0x4a4a4a,
+          leafColor: 0x5fa835,
+          branchDepthRange: [5, 6],
+          branchSpreadRange: [0.35, 0.55],
+          sizeMultiplier: 1.08,
+        },
+        {
+          name: 'maple' as const,
+          branchColor: 0x8b5a3c,
+          leafColor: 0x6ba938,
+          branchDepthRange: [5, 6],
+          branchSpreadRange: [0.42, 0.62],
+          sizeMultiplier: 1.12,
+        },
+      ];
+      const species = treeSpecies[Phaser.Math.Between(0, treeSpecies.length - 1)];
+
       const tree: TreePatch = {
         x,
         y: baseY,
         growth: 0.12,
         age: 0,
-        maxGrowth: 1.2,
+        maxGrowth: 1.2 * species.sizeMultiplier,
         maxAge: Phaser.Math.Between(60000, 90000),
         seasonLeafScale: 1,
         graphics,
-        branchSpread: Phaser.Math.FloatBetween(0.42, 0.68),
-        branchDepth: Phaser.Math.Between(4, 6),
-        branchColor: 0x8f5b33,
-        leafColor: 0x5cb967,
+        branchSpread: Phaser.Math.FloatBetween(species.branchSpreadRange[0], species.branchSpreadRange[1]),
+        branchDepth: Phaser.Math.Between(species.branchDepthRange[0], species.branchDepthRange[1]),
+        branchColor: species.branchColor,
+        leafColor: species.leafColor,
         leafAlpha: 1,
+        species: species.name,
       };
 
       this.applyTreeSeasonStyle(tree, this.seasonIndex, this.seasonIndex, 1);
